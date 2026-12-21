@@ -24,7 +24,7 @@ default_action :create
 unified_mode true
 
 # The name property is the label of the filesystem.
-property  :label, String, name_property: true, regex: /^.{1,12}$/
+property :label, String, name_property: true, regex: /^.{1,12}$/
 
 # We have several kinds of device we might be using
 property  :device, String
