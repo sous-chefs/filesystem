@@ -30,3 +30,7 @@ filesystem_create_all_from_key 'filesystems' do
   )
 end
 ```
+
+## Mount controls
+
+String and symbol keys are accepted. Set `nomkfs`, `nomount` and `noenable` independently. With all three set, no actions run. The wrapper forwards `filesystem_tools`, `device_timeout`, `mount_point_mode` and explicit `sparse false`.

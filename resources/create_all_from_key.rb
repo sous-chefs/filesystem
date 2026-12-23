@@ -29,10 +29,15 @@ action :create do
 
   # For reach filesystem we want to make, we enter the main creation loop of calling the default filesystem provider.
   filesystems_to_be_created.each_key do |label|
-    fs = filesystems_to_be_created[label]
+    fs = filesystems_to_be_created[label].transform_keys(&:to_s)
+    actions = []
+    actions << :create unless fs['nomkfs']
+    actions << :enable if fs['mount'] && !fs['noenable']
+    actions << :mount if fs['mount'] && !fs['nomount']
+    actions << :nothing if actions.empty?
 
     # We pass all possible options to the custom resource that creates, enables and mounts filesystems.
-    filesystem label do
+    filesystem label.to_s do
       label fs['label'] if fs['label']
       device fs['device'] if fs['device']
       vg fs['vg'] if fs['vg']
@@ -43,7 +48,10 @@ action :create do
       recipe fs['recipe'] if fs['recipe']
       package fs['package'] if fs['package']
       device_defer fs['device_defer'] if fs.key?('device_defer')
-      sparse fs['sparse'] if fs['sparse']
+      sparse fs['sparse'] if fs.key?('sparse')
+      device_timeout fs['device_timeout'] if fs.key?('device_timeout')
+      mount_point_mode fs['mount_point_mode'] if fs['mount_point_mode']
+      filesystem_tools fs['filesystem_tools'] if fs.key?('filesystem_tools')
       size fs['size'] if fs['size']
       stripes fs['stripes'] if fs['stripes']
       mirrors fs['mirrors'] if fs['mirrors']
@@ -56,23 +64,7 @@ action :create do
       dump fs['dump'] if fs['dump']
       force fs['force'] if fs['force']
       ignore_existing fs['ignore_existing'] if fs.key?('ignore_existing')
-      # We may not want to do the default action
-      if fs['mount'] && fs['nomount']
-        # We are not mounting the fs, but we do enable its fstab entry.
-        action [:create, :enable]
-      elsif fs['mount'] && fs['noenable']
-        # We we not enable the fs in fstab, but we do mount it.
-        action [:create, :mount]
-      elsif fs['nomkfs']
-        # We don't create - we just mount and enable - like the mount resource would do.
-        action [:enable, :mount]
-      elsif fs['mount']
-        # Default expected behiavour - create, enable and mount
-        action [:create, :enable, :mount]
-      else
-        # Non-default expected behavior if no mountpoint is given : we only create the filesystem, nothing else.
-        action [:create]
-      end
+      action actions
     end
   end
 end
