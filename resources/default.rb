@@ -37,6 +37,8 @@ property  :fstype, String, default: 'ext3'
 property  :mkfs_options, String, default: ''
 property  :package, String
 property  :recipe, String
+property :device_timeout, Integer, default: 300, callbacks: { 'must be nonnegative' => proc { |n| n >= 0 } }
+property :mount_point_mode, String, default: '0755', regex: /\A0[0-7]{3}\z/
 property  :device_defer, [true, false], default: false
 property  :filesystem_tools, Hash, default: lazy { FilesystemMod::DEFAULT_FILESYSTEM_TOOLS }
 
@@ -48,7 +50,7 @@ property  :mirrors, Integer
 
 # Mounting Options
 property  :mount, String
-property  :options, String, default: 'defaults'
+property  :options, [String, Array], default: 'defaults', coerce: proc { |v| Array(v).join(',') }
 # Mount directory options
 property  :user, String
 property  :group, String
@@ -66,15 +68,12 @@ action_class do
   include FilesystemMod
 
   def wait_for_device
-    count = 0
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + new_resource.device_timeout
     until ::File.exist?(device)
-      count += 1
-      sleep 0.3
-      Chef::Log.debug "waiting for #{device} to exist, try # #{count}"
-      if count >= 1000
-        # TODO: make this a parameter
-        raise Timeout::Error, 'Timeout waiting for device'
-      end
+      remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      raise Timeout::Error, "Timeout waiting for #{device}" unless remaining.positive?
+
+      sleep [0.3, remaining].min
     end
   end
 
@@ -82,7 +81,7 @@ action_class do
     @device ||= if @new_resource.file
                   @new_resource.device
                 elsif @new_resource.vg
-                  "/dev/mapper/#{@new_resource.vg}-#{new_resource.label}"
+                  "/dev/mapper/#{new_resource.vg.gsub('-', '--')}-#{new_resource.label.gsub('-', '--')}"
                 elsif @new_resource.uuid
                   "/dev/disk/by-uuid/#{@new_resource.uuid}"
                 elsif @new_resource.device
@@ -101,7 +100,7 @@ action_class do
       recursive true
       owner 'root'
       group 'root'
-      mode '755'
+      mode new_resource.mount_point_mode
       not_if { Pathname.new(mount_location).mountpoint? }
     end
   end
@@ -156,7 +155,7 @@ action :create do
   wait_for_device unless ::File.exist?(device) || netfs?(fstype)
 
   # We only try and create a filesystem if the device exists and is unmounted
-  unless mounted?(device: device)
+  if netfs?(fstype) || !mounted?(device: device)
 
     fs_tools = new_resource.filesystem_tools.fetch(fstype, nil)
 
@@ -168,6 +167,8 @@ action :create do
       packages = @new_resource.package.split(',')
       packages.each { |keyed_package| package keyed_package.to_s }
     end
+
+    return if netfs?(fstype)
 
     Chef::Log.info "filesystem #{label} creating #{fstype} on #{device}"
 
@@ -193,7 +194,7 @@ action :create do
       # Don't remake the file system if it already exists
       return if generic_check.exitstatus == 0
       # Remake only if the right mkfs exists
-      return if !shell_out("which mkfs.#{fstype}").exitstatus == 0
+      return unless shell_out("which mkfs.#{fstype}").exitstatus == 0
     end
     # We create the filesystem, but only if the device does not already contain a mountable filesystem, and we have the tools.
     converge_by("Mkfs type #{fstype} #{label} #{device}") do
@@ -273,7 +274,7 @@ action :mount do
         recursive true
         owner user
         group group
-        mode mode
+        mode new_resource.mode if new_resource.mode
         only_if { Pathname.new(mount).mountpoint? }
       end
     end
@@ -286,7 +287,7 @@ action :freeze do
 
   unless filesystem_frozen?(mount)
     converge_by("Freeze #{mount}") do
-      shell_out!("fsfreeze --freeze #{mount}")
+      shell_out!('fsfreeze', '--freeze', mount)
     end
   end
 end
@@ -297,7 +298,20 @@ action :unfreeze do
 
   if filesystem_frozen?(mount)
     converge_by("Unfreeze #{mount}") do
-      shell_out!("fsfreeze --unfreeze #{mount}")
+      shell_out!('fsfreeze', '--unfreeze', mount)
+    end
+  end
+end
+
+%i(umount disable).each do |operation|
+  action operation do
+    raise ArgumentError, 'mount not specified' unless new_resource.mount
+
+    target = new_resource.file || device
+    mount new_resource.mount do
+      device target
+      fstype new_resource.fstype
+      action operation
     end
   end
 end

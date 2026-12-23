@@ -78,3 +78,7 @@ filesystem 'applv1' do
   action [:create, :enable, :mount]
 end
 ```
+
+## Mount controls
+
+Use `device_timeout` for the maximum wait in seconds (default 300, zero fails immediately). Mount options accept strings or arrays. Set `mount_point_mode` to control the underlying mount directory separately from `mode` on the mounted volume. Use `:umount` and `:disable` to detach a filesystem or remove its fstab entry without formatting. Network filesystems skip formatting.
