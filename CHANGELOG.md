@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [6.1.0](https://github.com/sous-chefs/filesystem/compare/v6.0.0...v6.1.0) (2026-12-23)
+
+
+### Features
+
+* manage filesystem mount policies and deferred devices ([#165](https://github.com/sous-chefs/filesystem/issues/165)) ([63eaa80](https://github.com/sous-chefs/filesystem/commit/63eaa80b1f29cd1965899e5e283b0b6eb9bea3a7))
+
 ## [6.0.0](https://github.com/sous-chefs/filesystem/compare/v5.0.0...v6.0.0) (2026-04-25)
 
 
